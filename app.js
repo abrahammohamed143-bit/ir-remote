@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
@@ -376,59 +376,121 @@ function confirmCode(c) {
 }
 
 /* ============================ شاشة الريموت ============================ */
-const LABELS = {
-  power: ['باور', 'تشغيل/إطفاء'], source: ['مصدر', 'الدخل'], mute: ['كتم', 'الصوت'],
-  vol_up: ['+', 'الصوت'], vol_dn: ['−', 'الصوت'], ch_up: ['▲', 'قناة'], ch_dn: ['▼', 'قناة'],
-  up: ['▲', ''], down: ['▼', ''], left: ['◀', ''], right: ['▶', ''], ok: ['أوكي', ''],
-  back: ['رجوع', ''], home: ['الرئيسية', ''], menu: ['قائمة', ''], exit: ['خروج', ''],
-  info: ['معلومات', ''], guide: ['الدليل', ''], last: ['السابق', 'قناة'], fav: ['مفضلة', ''],
-  play: ['تشغيل', 'إيقاف مؤقت'], aspect: ['مقاس', 'الصورة'], sleep: ['نوم', 'مؤقت'], text: ['تليتكست', ''],
-  red: ['أحمر', ''], green: ['أخضر', ''], yellow: ['أصفر', ''], blue: ['أزرق', ''],
+/* كل زر هنا بيقابل زر على ريموت ATA الأصلي بنفس الاسم والترتيب من فوق لتحت.
+   src.k   = مفتاح في خريطة الكود
+   src.raw = اسم الأمر زي ما هو مكتوب في ملف المصدر (Flipper-IRDB)
+   لو المصدر مفيهوش الأمر ده، الزر بيظهر مقفول (منقّط وباهت) ومش بيبعت أي حاجة. */
+const SLOTS = {
+  power:    { label: 'باور', sub: 'POWER', src: { k: 'power' }, cls: 'power' },
+  round2:   { label: '', sub: '', src: null },
+  num1:     { label: '1', src: { k: 'num1' } },
+  num2:     { label: '2', src: { k: 'num2' } },
+  num3:     { label: '3', src: { k: 'num3' } },
+  num4:     { label: '4', src: { k: 'num4' } },
+  num5:     { label: '5', src: { k: 'num5' } },
+  num6:     { label: '6', src: { k: 'num6' } },
+  num7:     { label: '7', src: { k: 'num7' } },
+  num8:     { label: '8', src: { k: 'num8' } },
+  num9:     { label: '9', src: { k: 'num9' } },
+  dash:     { label: '- /--', src: null },
+  num0:     { label: '0', src: { k: 'num0' } },
+  ret:      { label: '↩', src: { k: 'back' } },
+  sleep:    { label: 'SLEEP', src: { raw: 'Sleep' } },
+  audio:    { label: 'AUDIO', src: null },
+  fav:      { label: 'FAV', src: { raw: 'Fav' } },
+  home:     { label: 'HOME', src: null },
+  net:      { label: 'e', src: null },
+  mouse:    { label: 'MOUSE', src: null },
+  prtsc:    { label: 'PRTSC', src: null },
+  source:   { label: 'INPUT', src: { raw: 'Input' } },
+  up:       { label: '▲', src: { k: 'up' } },
+  info:     { label: 'INFO', src: { raw: 'Info' } },
+  left:     { label: '◀', src: { k: 'left' } },
+  ok:       { label: 'OK', src: { k: 'ok' }, cls: 'ok' },
+  right:    { label: '▶', src: { k: 'right' } },
+  menu:     { label: 'MENU', src: { k: 'menu' } },
+  down:     { label: '▼', src: { k: 'down' } },
+  exit:     { label: 'EXIT', src: { k: 'exit' } },
+  aspect:   { label: 'ASPECT', src: { raw: 'Aspect' } },
+  vol_up:   { label: '+', sub: 'VOL', src: { k: 'vol_up' } },
+  pmode:    { label: 'P.MODE', src: null },
+  ch_up:    { label: '▲', sub: 'CH', src: { k: 'ch_up' } },
+  vol_dn:   { label: '−', sub: 'VOL', src: { k: 'vol_dn' } },
+  smode:    { label: 'S.MODE', src: null },
+  ch_dn:    { label: '▼', sub: 'CH', src: { k: 'ch_dn' } },
+  red:      { label: '', src: { k: 'red' }, cls: 'c-red' },
+  green:    { label: '', src: { k: 'green' }, cls: 'c-green' },
+  yellow:   { label: '', src: { k: 'yellow' }, cls: 'c-yellow' },
+  blue:     { label: '', src: { k: 'blue' }, cls: 'c-blue' },
+  text:     { label: 'TXT', src: { raw: 'Text' } },
+  mix:      { label: 'MIX', src: null },
+  subpage:  { label: 'SUBPAGE', src: { raw: 'Sub.page' } },
+  play:     { label: '⏯', src: { k: 'play' } },
+  ffwd:     { label: '▶▶', src: null },
+  reveal:   { label: 'REVEAL', src: null },
+  index:    { label: 'INDEX', src: null },
+  next:     { label: '▶▶|', src: null },
+  size:     { label: 'SIZE', src: { raw: 'Size' } },
 };
 
-function has(key) {
-  if (!S.saved || !S.saved.c) return false;
-  if (S.saved.o && S.saved.o[key] != null) return true;
-  return S.saved.c[key] != null;
+const SLOT_ORDER = Object.keys(SLOTS);
+
+/* بحث عن أمر باسمه الأصلي في قايمة أوامر الكود */
+function rawCmd(name) {
+  if (!name || !S.saved || !S.saved.r) return null;
+  const want = String(name).toLowerCase();
+  for (let i = 0; i < S.saved.r.length; i++) {
+    const pair = S.saved.r[i];
+    if (String(pair[0]).toLowerCase() === want) return pair[1];
+  }
+  return null;
 }
 
-/* أمر الزر فعليًا: تعديل المستخدم أولًا، وبعده تبديل الأسهم لو مفعّل، وبعده خريطة الكود */
-function cmdFor(key) {
-  const o = S.saved.o || {};
-  // التعديل اليدوي للزر بيكسب دايمًا، وبعده تبديل الأسهم، وبعده خريطة الكود
-  if (o[key] != null) return o[key];
-  let k = key;
-  if (S.saved.flip && (key === 'left' || key === 'right')) k = key === 'left' ? 'right' : 'left';
-  return S.saved.c[k];
+/* الأمر اللي بيتحسب للزر: تعديل المستخدم ← تبديل الأسهم ← خريطة الكود أو اسم الأمر الأصلي */
+function slotCmd(id) {
+  const o = (S.saved && S.saved.o) || {};
+  if (o[id] != null) return o[id];
+  const d = SLOTS[id];
+  if (!d || !d.src) return null;
+  if (d.src.k) {
+    let k = d.src.k;
+    if (S.saved.flip && (k === 'left' || k === 'right')) k = k === 'left' ? 'right' : 'left';
+    const v = S.saved.c ? S.saved.c[k] : null;
+    return v == null ? null : v;
+  }
+  if (d.src.raw) return rawCmd(d.src.raw);
+  return null;
 }
 
-function press(key) {
-  if (!has(key)) { toast('الزر ده مش في الكود', 1400); return; }
-  const cmd = cmdFor(key);
-  if (cmd == null) { toast('الزر ده مش متظبط', 1400); return; }
+function has(key) { return slotCmd(key) != null; }
+function cmdFor(key) { return slotCmd(key); }
+
+function pressSlot(id) {
+  const cmd = slotCmd(id);
+  if (cmd == null) {
+    toast('الزر ده مش في الكود — تقدر تظبطه من الإعدادات ← ظبط الأزرار', 2200);
+    return;
+  }
   const { freq, pattern } = patternFor(S.saved.p, S.saved.a[0], S.saved.a[1], cmd);
   const ok = IR.send(pattern, freq);
   IR.buzz(16);
   if (!ok) toast('مفيش باعث أشعة — افتح التطبيق على الموبايل', 2000);
 }
 
-function rbtn(key, cls) {
-  if (!has(key)) return null;
-  const [label, sub] = LABELS[key] || [key, ''];
-  const b = el('button', 'r-btn ' + (cls || ''), label + (sub ? '<small>' + sub + '</small>' : ''));
-  b.onclick = () => press(key);
+function slotBtn(id, extra) {
+  const d = SLOTS[id] || { label: id };
+  const off = slotCmd(id) == null;
+  const b = el('button', 'rm-btn ' + (d.cls || '') + ' ' + (extra || '') + (off ? ' off' : ''));
+  const lbl = d.label || '';
+  b.innerHTML = (lbl ? '<span>' + lbl + '</span>' : '<span class="dot"></span>') + (d.sub ? '<small>' + d.sub + '</small>' : '');
+  b.onclick = () => pressSlot(id);
   return b;
 }
 
-function pad() {
-  const p = el('div', 'pad');
-  const cells = [null, 'up', null, 'left', 'ok', 'right', null, 'down', null];
-  cells.forEach((k) => {
-    if (!k) { p.appendChild(el('div')); return; }
-    const b = rbtn(k, k === 'ok' ? 'ok' : '');
-    p.appendChild(b || el('div'));
-  });
-  return p;
+function rmRow(ids) {
+  const r = el('div', 'rm-row');
+  ids.forEach((id) => r.appendChild(slotBtn(id)));
+  return r;
 }
 
 function paintRemote() {
@@ -437,8 +499,8 @@ function paintRemote() {
   if (!S.saved) {
     const card = el('div', 'card');
     card.appendChild(el('h2', null, 'لسه مفيش كود'));
-    card.appendChild(el('p', 'muted', 'ابدأ البحث عشان نلاقي الكود اللي شاشتك بتستجيب له.'));
-    const b = el('button', 'btn primary', 'ابدأ البحث');
+    card.appendChild(el('p', 'muted', 'اختار الشاشة الأول عشان نعرف نبعت أنهي كود.'));
+    const b = el('button', 'btn primary', 'اختار الشاشة');
     b.onclick = () => startSearch('normal');
     card.appendChild(b);
     app.appendChild(card);
@@ -446,71 +508,45 @@ function paintRemote() {
     return;
   }
 
-  const wrap = el('div', 'remote');
+  const wrap = el('div', 'rm');
 
-  const power = rbtn('power', 'power full');
-  if (power) wrap.appendChild(power);
+  const rounds = el('div', 'rm-rounds');
+  rounds.appendChild(slotBtn('power'));
+  rounds.appendChild(slotBtn('round2'));
+  wrap.appendChild(rounds);
 
-  const topRow = ['source', 'mute', 'info'];
-  topRow.forEach((k) => { const b = rbtn(k); if (b) wrap.appendChild(b); });
+  wrap.appendChild(rmRow(['num1', 'num2', 'num3']));
+  wrap.appendChild(rmRow(['num4', 'num5', 'num6']));
+  wrap.appendChild(rmRow(['num7', 'num8', 'num9']));
+  wrap.appendChild(rmRow(['dash', 'num0', 'ret']));
+  wrap.appendChild(rmRow(['sleep', 'audio', 'fav']));
+  wrap.appendChild(rmRow(['home', 'net']));
+  wrap.appendChild(rmRow(['mouse', 'prtsc']));
 
-  wrap.appendChild(pad());
+  const ring = el('div', 'rm-grid3');
+  ['source', 'up', 'info', 'left', 'ok', 'right', 'menu', 'down', 'exit'].forEach((id) => ring.appendChild(slotBtn(id)));
+  wrap.appendChild(ring);
 
-  const rock = el('div', 'rockers');
-  const chCol = el('div', 'col');
-  chCol.appendChild(el('div', 'lbl', 'قناة'));
-  const chu = rbtn('ch_up'); const chd = rbtn('ch_dn');
-  if (chu) chCol.appendChild(chu);
-  if (chd) chCol.appendChild(chd);
-  const volCol = el('div', 'col');
-  volCol.appendChild(el('div', 'lbl', 'صوت'));
-  const vu = rbtn('vol_up'); const vd = rbtn('vol_dn');
-  if (vu) volCol.appendChild(vu);
-  if (vd) volCol.appendChild(vd);
-  rock.appendChild(chCol); rock.appendChild(volCol);
-  wrap.appendChild(rock);
+  wrap.appendChild(rmRow(['aspect']));
+  wrap.appendChild(rmRow(['vol_up', 'pmode', 'ch_up']));
+  wrap.appendChild(rmRow(['vol_dn', 'smode', 'ch_dn']));
 
-  const nums = ['num1', 'num2', 'num3', 'num4', 'num5', 'num6', 'num7', 'num8', 'num9'];
-  let anyNum = nums.some((k) => has(k));
-  if (anyNum) {
-    wrap.appendChild(el('div', 'group-title', 'أرقام القنوات'));
-    nums.forEach((k) => {
-      const b = has(k) ? (() => {
-        const n = el('button', 'r-btn num', k.replace('num', ''));
-        n.onclick = () => press(k);
-        return n;
-      })() : el('div');
-      wrap.appendChild(b);
-    });
-    const z = has('num0') ? (() => {
-      const n = el('button', 'r-btn num full', '0');
-      n.onclick = () => press('num0');
-      return n;
-    })() : null;
-    if (z) wrap.appendChild(z);
-  }
+  const cols = el('div', 'rm-colors');
+  ['red', 'green', 'yellow', 'blue'].forEach((id) => cols.appendChild(slotBtn(id)));
+  wrap.appendChild(cols);
 
-  if (['red', 'green', 'yellow', 'blue'].some((k) => has(k))) {
-    const cols = el('div', 'colors');
-    ['red', 'green', 'yellow', 'blue'].forEach((k) => {
-      const b = rbtn(k, k);
-      if (b) { b.innerHTML = ''; cols.appendChild(b); }
-    });
-    wrap.appendChild(cols);
-  }
-
-  const extras = ['back', 'home', 'menu', 'exit', 'guide', 'last', 'fav', 'play', 'aspect', 'sleep', 'text'];
-  const have = extras.filter((k) => has(k));
-  if (have.length) {
-    wrap.appendChild(el('div', 'group-title', 'أزرار تانية'));
-    have.forEach((k) => { const b = rbtn(k); if (b) wrap.appendChild(b); });
-  }
+  wrap.appendChild(rmRow(['text', 'mix', 'subpage']));
+  wrap.appendChild(rmRow(['play', 'ffwd']));
+  wrap.appendChild(rmRow(['reveal', 'index']));
+  wrap.appendChild(rmRow(['next', 'size']));
 
   app.appendChild(wrap);
 
+  const off = SLOT_ORDER.filter((id) => slotCmd(id) == null).length;
   const foot = el('div', 'card');
   foot.style.marginTop = '12px';
-  foot.appendChild(el('p', 'muted small', 'الكود: ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + ' · ' + (PROTO_LABEL[S.saved.p] || S.saved.p)));
+  foot.appendChild(el('p', 'muted small', 'الكود: ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + ' · ' + (PROTO_LABEL[S.saved.p] || S.saved.p) +
+    (off ? ' — ' + off + ' زر مش موجود في الكود (باهت) وبيتظبط من الإعدادات' : '')));
   const ch = el('button', 'btn ghost sm', 'غيّر الكود / ابحث تاني');
   ch.onclick = () => { S.view = 'settings'; paint(); };
   foot.appendChild(ch);
@@ -519,19 +555,8 @@ function paintRemote() {
   paintGear();
 }
 
-
 /* ============================ ظبط الأزرار ============================ */
-const BUTTON_ORDER = [
-  ['power', 'باور'], ['vol_up', 'صوت +'], ['vol_dn', 'صوت −'], ['mute', 'كتم'],
-  ['ch_up', 'قناة +'], ['ch_dn', 'قناة −'], ['up', 'فوق'], ['down', 'تحت'],
-  ['left', 'شمال'], ['right', 'يمين'], ['ok', 'أوكي'], ['back', 'رجوع'],
-  ['home', 'الرئيسية'], ['menu', 'قائمة'], ['exit', 'خروج'], ['source', 'مصدر'],
-  ['info', 'معلومات'], ['guide', 'الدليل'], ['last', 'السابق'], ['fav', 'مفضلة'],
-  ['play', 'تشغيل'], ['aspect', 'مقاس'], ['sleep', 'نوم'], ['text', 'تليتكست'],
-  ['num0', '0'], ['num1', '1'], ['num2', '2'], ['num3', '3'], ['num4', '4'],
-  ['num5', '5'], ['num6', '6'], ['num7', '7'], ['num8', '8'], ['num9', '9'],
-  ['red', 'أحمر'], ['green', 'أخضر'], ['yellow', 'أصفر'], ['blue', 'أزرق'],
-];
+const BUTTON_ORDER = SLOT_ORDER.map((id) => [id, (SLOTS[id] && (SLOTS[id].label || id)) || id]);
 
 function paintAssign() {
   const app = document.getElementById('app');
