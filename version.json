@@ -1,5 +1,5 @@
 {
  "version": 6,
  "apk": "https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk",
- "notes": "نسخة ٦: شاشة الريموت بقت بنفس ترتيب وأسماء ريموت ATA الأصلي (SLEEP, AUDIO, FAV, HOME, MOUSE, PRTSC, INPUT, INFO, P.MODE, S.MODE, ASPECT, TXT, MIX, SUBPAGE, REVEAL, INDEX, SIZE...)، وكل زر بيبعت أمره الحقيقي من كود A05F، والزر اللي مش موجود في الكود بيظهر باهت ومش بيبعت حاجة. بيفتح على الريموت على طول."
+ "notes": "نسخة ٦: شاشة الريموت بقت بنفس ترتيب وأسماء ريموت ATA الأصلي (SLEEP, AUDIO, FAV, HOME, MOUSE, PRTSC, INPUT, INFO, P.MODE, S.MODE, ASPECT, TXT, MIX, SUBPAGE, REVEAL, INDEX, SIZE...)، وكل زر بيبعت أمره الحقيقي من كود A05F، والزر اللي مش موجود في الكود بيظهر باهت ومش بيبعت حاجة. بيفتح على الريموت على طول، والتعديل من الإعدادات ← ظبط الأزرار."
 }
