@@ -5,6 +5,7 @@
 
 const APP_VERSION = 3;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
+const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
 
 /* ============================ تخزين ============================ */
@@ -737,7 +738,7 @@ async function checkAppVersion(force) {
   if (!force && Date.now() - last < 6 * 60 * 60 * 1000) return;
   LS.set('ir.versionCheck', Date.now());
   try {
-    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const r = await fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) return;
     const v = await r.json();
     if (v && Number(v.version) > APP_VERSION) {
