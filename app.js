@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
@@ -20,34 +20,58 @@ const LS = {
 const Store = {
   bridge() {
     if (typeof window === 'undefined' || !window.AndroidIR) return null;
-    try { return typeof window.AndroidIR.storeGet === 'function' ? window.AndroidIR : null; } catch (e) { return null; }
+    try {
+      const b = window.AndroidIR;
+      return (typeof b.fileGet === 'function' || typeof b.storeGet === 'function') ? b : null;
+    } catch (e) { return null; }
   },
+  /* القراءة بالترتيب: ملف في مجلد التطبيق ← SharedPreferences ← متصفح التطبيق.
+     وأي قيمة نلاقيها بننسخها للمخزنين التانيين عشان المرة الجاية تبقى أسرع وأأمن. */
   get(k, d) {
     const b = this.bridge();
     if (b) {
       try {
-        const raw = b.storeGet(k);
-        if (raw !== null && raw !== undefined && raw !== '') {
-          try { return JSON.parse(raw); } catch (e) {}
+        const raw = b.fileGet ? b.fileGet(k) : null;
+        if (raw) {
+          try {
+            const v = JSON.parse(raw);
+            if (b.storeSet) { try { b.storeSet(k, raw); } catch (e) {} }
+            return v;
+          } catch (e) {}
+        }
+      } catch (e) {}
+      try {
+        const raw = b.storeGet ? b.storeGet(k) : null;
+        if (raw) {
+          try {
+            const v = JSON.parse(raw);
+            if (b.fileSet) { try { b.fileSet(k, raw); } catch (e) {} }
+            return v;
+          } catch (e) {}
         }
       } catch (e) {}
     }
     const fallback = LS.get(k, d);
-    // ترحيل: قيمة موجودة في متصفح التطبيق بس مش في تخزين أندرويد — نكتبها هناك
     if (b && fallback !== null && fallback !== undefined) {
-      try { b.storeSet(k, JSON.stringify(fallback)); } catch (e) {}
+      try {
+        const raw = JSON.stringify(fallback);
+        if (b.storeSet) b.storeSet(k, raw);
+        if (b.fileSet) b.fileSet(k, raw);
+      } catch (e) {}
     }
     return fallback;
   },
   set(k, v) {
     LS.set(k, v);
     const b = this.bridge();
-    if (b) { try { b.storeSet(k, JSON.stringify(v)); } catch (e) {} }
+    if (b) {
+      try { const raw = JSON.stringify(v); if (b.storeSet) b.storeSet(k, raw); if (b.fileSet) b.fileSet(k, raw); } catch (e) {}
+    }
   },
   del(k) {
     LS.del(k);
     const b = this.bridge();
-    if (b) { try { b.storeDel(k); } catch (e) {} }
+    if (b) { try { if (b.storeDel) b.storeDel(k); if (b.fileDel) b.fileDel(k); } catch (e) {} }
   },
 };
 
