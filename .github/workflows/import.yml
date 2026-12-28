@@ -3,7 +3,7 @@ name: Import source archive
 on:
   push:
     paths:
-      - 'ir-src.tar.gz'
+      - 'ir-src*'
   workflow_dispatch:
 
 permissions:
@@ -19,12 +19,14 @@ jobs:
       - name: Unpack the uploaded archive into the repository
         run: |
           set -e
-          if [ ! -f ir-src.tar.gz ]; then
+          F=$(ls ir-src*.gz 2>/dev/null | head -1 || true)
+          if [ -z "$F" ]; then
             echo "no archive to import"
             exit 0
           fi
-          tar xzf ir-src.tar.gz -C .
-          rm -f ir-src.tar.gz
+          echo "importing $F"
+          tar xzf "$F" -C .
+          rm -f "$F"
           git config user.name "ir-remote importer"
           git config user.email "actions@users.noreply.github.com"
           git add -A
