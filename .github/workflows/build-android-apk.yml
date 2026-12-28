@@ -1,0 +1,102 @@
+name: Build and publish IR remote APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ir-remote-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Copy web app into Android assets
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp index.html app.js styles.css manifest.webmanifest sw.js android/app/src/main/assets/
+          rm -rf android/app/src/main/assets/data android/app/src/main/assets/icons
+          cp -R data icons android/app/src/main/assets/
+          test -f android/app/src/main/assets/index.html
+          test -f android/app/src/main/assets/app.js
+          test -f android/app/src/main/assets/data/codes.json
+          test -f android/app/src/main/assets/icons/icon-192.png
+          python3 -c "import json;d=json.load(open('android/app/src/main/assets/data/codes.json'));n=len(d['sets']);print('code sets:',n);assert n>=60,'code database looks empty';assert all('power' in s['c'] for s in d['sets']),'set without power'"
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          gradle --no-daemon :app:assembleDebug -Pvc=${GITHUB_RUN_NUMBER} -Pvn="1.0.${GITHUB_RUN_NUMBER}" 2>&1 | tee /tmp/build.log
+
+      - name: Sign APK with the app's fixed key
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          echo "build-tools: $BT"
+          cp android/app/build/outputs/apk/debug/app-debug.apk unsigned.apk
+          "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks android/app/keystore/irremote-release.p12 \
+            --ks-type PKCS12 --ks-pass pass:IrR3m0te_OirAp6WP0FFG \
+            --ks-key-alias irremote --key-pass pass:IrR3m0te_OirAp6WP0FFG \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out ir-remote.apk aligned.apk
+          DIGEST=$("$BT/apksigner" verify --print-certs ir-remote.apk | grep -i "SHA-256 digest" | head -1 | sed 's/.*digest: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "sha256: $DIGEST"
+          [ "$DIGEST" = "f6cb7cffaf34d40739fe8f77d4044e30a11a8a98714ea71ae25bda1b51184813" ] || { echo "unexpected signing key"; exit 1; }
+
+      - name: Publish build log if something failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp /tmp/build.log ./build.log 2>/dev/null || echo "no log" > build.log
+          gh release create "ci-log-${GITHUB_RUN_NUMBER}" ./build.log --repo "${GITHUB_REPOSITORY}" --title "build log ${GITHUB_RUN_NUMBER}" --notes "log" || true
+
+      - name: Check APK contents
+        run: |
+          unzip -l ir-remote.apk | grep -E "assets/(index.html|app.js|data/codes.json|icons/icon-192.png)" || { echo "assets missing from APK"; exit 1; }
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump permissions ir-remote.apk 2>/dev/null | head -20 || true
+          ls -lh ir-remote.apk
+
+      - name: Publish downloadable APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" ./ir-remote.apk \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "ريموت ATA — نسخة ${GITHUB_RUN_NUMBER}" \
+            --notes "ريموت بالأشعة تحت الحمرا: بحث عن كود الشاشة من أكواد NEC المنشورة، وريموت كامل بعد ما تحفظ الكود. يعمل بلا إنترنت." \
+            --latest \
+          || gh release upload "$TAG" ./ir-remote.apk --clobber --repo "${GITHUB_REPOSITORY}"
+
+      - name: Print download link
+        run: echo "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/ir-remote.apk"
