@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const AUTO_MS = 2400;
 
@@ -13,6 +13,54 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} },
 };
+
+/* مخزن ثابت: بنكتب في متصفح التطبيق وفي SharedPreferences بتاعة أندرويد مع بعض.
+   التخزين اللي في أندرويد هو اللي بيفضل بعد قفل التطبيق أو تحديثه، وبنقرأ منه الأول. */
+const Store = {
+  bridge() {
+    if (typeof window === 'undefined' || !window.AndroidIR) return null;
+    try { return typeof window.AndroidIR.storeGet === 'function' ? window.AndroidIR : null; } catch (e) { return null; }
+  },
+  get(k, d) {
+    const b = this.bridge();
+    if (b) {
+      try {
+        const raw = b.storeGet(k);
+        if (raw !== null && raw !== undefined && raw !== '') {
+          try { return JSON.parse(raw); } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    const fallback = LS.get(k, d);
+    // ترحيل: قيمة موجودة في متصفح التطبيق بس مش في تخزين أندرويد — نكتبها هناك
+    if (b && fallback !== null && fallback !== undefined) {
+      try { b.storeSet(k, JSON.stringify(fallback)); } catch (e) {}
+    }
+    return fallback;
+  },
+  set(k, v) {
+    LS.set(k, v);
+    const b = this.bridge();
+    if (b) { try { b.storeSet(k, JSON.stringify(v)); } catch (e) {} }
+  },
+  del(k) {
+    LS.del(k);
+    const b = this.bridge();
+    if (b) { try { b.storeDel(k); } catch (e) {} }
+  },
+};
+
+/* الشاشة المحفوظة: لو الخريطة ناقصة أو مش فيها باور، نعتبرها مش صالحة ونرجع للاختيار */
+function normalizeSaved(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (!v.c || v.c.power == null) return null;
+  v.o = v.o || {};
+  v.flip = !!v.flip;
+  v.r = v.r || [];
+  v.a = v.a || [0, 0];
+  v.p = v.p || 'nec';
+  return v;
+}
 
 /* ============================ الإرسال ============================ */
 const IR = {
@@ -179,6 +227,15 @@ function prevCode() {
   if (S.auto) startAuto();
 }
 
+
+/* فتح شاشة اختيار الشاشة/الكود من غير ما نبدأ إرسال تلقائي */
+function openPicker() {
+  stopAuto();
+  S.view = 'search';
+  S.auto = false;
+  paint();
+}
+
 /* ============================ شاشة البحث ============================ */
 function paintSearch() {
   const app = document.getElementById('app');
@@ -254,6 +311,12 @@ function paintSearch() {
 
   const tip = el('div', 'card');
   tip.appendChild(el('p', 'muted small', 'لو الشاشة بقت تشتغل أو قفلت، دوس «الشاشة استجابت». ولو مش عارف، سيبه يكمّل لوحده.'));
+  if (S.saved) {
+    const back = el('button', 'btn ghost sm', '‹ رجوع للريموت');
+    back.style.marginTop = '10px';
+    back.onclick = () => { stopAuto(); S.view = 'remote'; paint(); };
+    tip.appendChild(back);
+  }
   app.appendChild(tip);
 
   paintGear();
@@ -263,7 +326,7 @@ function startSearch(mode) {
   loadList(mode || 'normal');
   S.view = 'search';
   S.auto = true;
-  LS.set('ir.searchPos', { mode: S.mode, idx: 0 });
+  Store.set('ir.searchPos', { mode: S.mode, idx: 0 });
   paintSearch();
   startAuto();
 }
@@ -271,7 +334,7 @@ function startSearch(mode) {
 function confirmCode(c) {
   stopAuto();
   S.saved = { id: c.id, p: c.p, a: c.a, c: c.c, b: c.b || [], s: c.s || [], n: c.n || 0, r: c.r || [], o: {}, flip: false };
-  LS.set('ir.saved', S.saved);
+  Store.set('ir.saved', S.saved);
   S.view = 'remote';
   toast('اتحفظ الكود ✓ جرّب الأزرار', 2600);
   paint();
@@ -297,10 +360,10 @@ function has(key) {
 /* أمر الزر فعليًا: تعديل المستخدم أولًا، وبعده تبديل الأسهم لو مفعّل، وبعده خريطة الكود */
 function cmdFor(key) {
   const o = S.saved.o || {};
+  // التعديل اليدوي للزر بيكسب دايمًا، وبعده تبديل الأسهم، وبعده خريطة الكود
+  if (o[key] != null) return o[key];
   let k = key;
   if (S.saved.flip && (key === 'left' || key === 'right')) k = key === 'left' ? 'right' : 'left';
-  if (o[key] != null) return o[key];
-  if (o[k] != null) return o[k];
   return S.saved.c[k];
 }
 
@@ -488,7 +551,7 @@ function paintAssign() {
     b.onclick = () => {
       S.saved.o = S.saved.o || {};
       S.saved.o[key] = cb;
-      LS.set('ir.saved', S.saved);
+      Store.set('ir.saved', S.saved);
       toast('اتظبط: ' + label + ' = ' + hex2(cb), 1600);
       S.assign = { step: 'list', key: null };
       paint();
@@ -502,7 +565,7 @@ function paintAssign() {
     reset.style.marginTop = '10px';
     reset.onclick = () => {
       delete S.saved.o[key];
-      LS.set('ir.saved', S.saved);
+      Store.set('ir.saved', S.saved);
       toast('رجع للأصل', 1400);
       S.assign = { step: 'list', key: null };
       paint();
@@ -546,6 +609,10 @@ function paintSettings() {
     t.style.marginTop = '10px';
     t.onclick = () => { press('power'); };
     card.appendChild(t);
+    const chg = el('button', 'btn ghost sm', 'تغيير الشاشة (اختار كود تاني)');
+    chg.style.marginTop = '8px';
+    chg.onclick = () => openPicker();
+    card.appendChild(chg);
   } else {
     card.appendChild(el('p', 'muted', 'مفيش كود محفوظ لسه.'));
   }
@@ -580,7 +647,7 @@ function paintSettings() {
     sw.style.padding = '7px 14px';
     sw.onclick = () => {
       S.saved.flip = !S.saved.flip;
-      LS.set('ir.saved', S.saved);
+      Store.set('ir.saved', S.saved);
       toast(S.saved.flip ? 'الأسهم اتعكست' : 'الأسهم زي الأصل', 1400);
       paint();
     };
@@ -608,7 +675,7 @@ function paintSettings() {
   const b3 = el('button', 'btn danger', 'امسح الكود المحفوظ');
   b3.style.marginTop = '10px';
   b3.onclick = () => {
-    LS.del('ir.saved'); S.saved = null;
+    Store.del('ir.saved'); S.saved = null;
     toast('اتمسح'); paint();
   };
   card3.appendChild(b3);
@@ -633,8 +700,16 @@ function paintGear() {
   if (g) g.classList.toggle('hidden', S.view === 'settings');
   const chip = document.getElementById('codeChip');
   if (chip) {
-    if (S.saved) { chip.textContent = hex2(S.saved.a[0]) + hex2(S.saved.a[1]); chip.classList.remove('hidden'); }
-    else chip.classList.add('hidden');
+    if (S.saved) {
+      chip.textContent = hex2(S.saved.a[0]) + hex2(S.saved.a[1]);
+      chip.classList.remove('hidden');
+      chip.style.cursor = 'pointer';
+      chip.title = 'تغيير الشاشة';
+      chip.onclick = () => openPicker();
+    } else {
+      chip.classList.add('hidden');
+      chip.onclick = null;
+    }
   }
 }
 
@@ -695,11 +770,11 @@ async function boot() {
     const r = await fetch('data/codes.json', { cache: 'no-store' });
     S.data = await r.json();
   } catch (e) { S.data = { meta: { candidates: 0 }, sets: [] }; }
-  S.saved = LS.get('ir.saved', null);
+  S.saved = normalizeSaved(Store.get('ir.saved', null));
   if (S.saved) { S.saved.o = S.saved.o || {}; S.saved.flip = !!S.saved.flip; S.saved.r = S.saved.r || []; }
   S.view = S.saved ? 'remote' : 'search';
   loadList('normal');
-  const pos = LS.get('ir.searchPos', null);
+  const pos = Store.get('ir.searchPos', null);
   if (pos && pos.mode === 'normal' && pos.idx > 0 && pos.idx < S.list.length) S.idx = pos.idx;
 
   document.getElementById('gearBtn').onclick = () => {

@@ -1,6 +1,7 @@
 package com.abrahammohamed.irremote;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.hardware.ConsumerIrManager;
 import android.os.Build;
 import android.os.VibrationEffect;
@@ -14,23 +15,32 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * جسر الإرسال: بيوصّل واجهة الـ WebView بباعث الأشعة تحت الحمرا في الموبايل.
+ * جسر الإرسال والتخزين: بيوصّل واجهة الـ WebView بباعث الأشعة تحت الحمرا
+ * وبمخزن ثابت (SharedPreferences) بيحفظ اختيار الشاشة والكود والتعديلات.
  *
  * الإرسال بيتم بـ ConsumerIrManager.transmit على تردد ٣٨ كيلوهرتز، والنبضات
  * بتيجي من الجافاسكريبت كقائمة ميكروثانية (توقيت NEC). الإرسال بيتم في ثريد
  * لوحده لأن transmit بتستنى لحد ما النبضات تخلص (حوالي ١٠٨ مللي ثانية).
+ *
+ * التخزين في SharedPreferences مش في متصفح الويب جوه التطبيق: ده بيضمن إن
+ * اختيار الشاشة يفضل محفوظ بعد قفل التطبيق، وبعد ما أندرويد يقتله من قائمة
+ * التطبيقات الأخيرة، وبعد تثبيت تحديث فوق النسخة القديمة.
  */
 public class IrBridge {
+
+    private static final String PREFS = "ir_remote_store";
 
     private final Context ctx;
     private final ConsumerIrManager ir;
     private final Vibrator vib;
+    private final SharedPreferences prefs;
     private final ExecutorService queue = Executors.newSingleThreadExecutor();
 
     IrBridge(Context context) {
         this.ctx = context.getApplicationContext();
         this.ir = (ConsumerIrManager) ctx.getSystemService(Context.CONSUMER_IR_SERVICE);
         this.vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+        this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     /** معلومات الجهاز: هل فيه باعث، والترددات المدعومة، وإصدار الأندرويد. */
@@ -63,6 +73,43 @@ public class IrBridge {
         }
         return o.toString();
     }
+
+    /* ---------------- التخزين الثابت ---------------- */
+
+    @JavascriptInterface
+    public String storeGet(String key) {
+        try {
+            return prefs.getString(key, null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @JavascriptInterface
+    public boolean storeSet(String key, String value) {
+        try {
+            SharedPreferences.Editor ed = prefs.edit();
+            if (value == null) {
+                ed.remove(key);
+            } else {
+                ed.putString(key, value);
+            }
+            return ed.commit();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public boolean storeDel(String key) {
+        try {
+            return prefs.edit().remove(key).commit();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /* ---------------- الإرسال ---------------- */
 
     /** إرسال نمط نبضات: نص فيه أرقام ميكروثانية مفصولة بفاصلة، وتردد بالهرتز. */
     @JavascriptInterface
