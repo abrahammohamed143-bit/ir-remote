@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
@@ -133,6 +133,16 @@ function necPattern(a1, a2, cmd) {
 
 function patternFor(proto, a1, a2, cmd) {
   return { freq: 38000, pattern: necPattern(a1, a2, cmd) };
+}
+
+
+/* الشاشة الافتراضية: كود ATA اللي اتأكد إنه بيشغّل شاشته (A05F، أمر الباور 0x1C).
+   التطبيق بيفتح عليه على طول من أول تشغيل، والاختيار بيتحفظ بعد كده في التخزين. */
+const DEFAULT_CODE = {"id": "nec-A05F-1C-20", "p": "nec", "a": [160, 95], "c": {"power": 28, "vol_up": 64, "vol_dn": 93, "mute": 95, "ch_up": 3, "ch_dn": 71, "num1": 83, "num2": 80, "num3": 18, "num4": 79, "num5": 76, "num6": 14, "num7": 75, "num8": 72, "num9": 10, "num0": 68, "aspect": 77, "guide": 87, "text": 15, "info": 24, "fav": 84, "menu": 90, "source": 26, "back": 19, "exit": 16, "up": 89, "right": 20, "down": 81, "left": 86, "ok": 85, "sleep": 94, "play": 9, "last": 5, "red": 66, "green": 65, "yellow": 1, "blue": 0}, "b": ["Strong"], "s": [{"s": "flipper", "b": "Strong", "f": "TVs/Strong/Strong_RCU-Z400N.ir"}], "r": [["0", 68], ["1", 83], ["2", 80], ["3", 18], ["4", 79], ["5", 76], ["6", 14], ["7", 75], ["8", 72], ["9", 10], ["Aspect", 91], ["Back", 19], ["Blue", 0], ["Ch_next", 3], ["Ch_prev", 31], ["Ch_previous", 71], ["Down", 81], ["Epg", 87], ["Exit", 16], ["Fav", 84], ["Green", 65], ["Info", 24], ["Input", 26], ["Last_track", 5], ["Left", 86], ["Menu", 90], ["Mute", 95], ["Ok", 85], ["Play/pause", 9], ["Power", 28], ["Red", 66], ["Right", 20], ["Size", 77], ["Sleep", 94], ["Sub", 11], ["Sub.page", 15], ["Text", 67], ["Up", 89], ["Vol_dn", 93], ["Vol_up", 64], ["Yellow", 1]]};
+
+function defaultSaved() {
+  const d = DEFAULT_CODE;
+  return { id: d.id, p: d.p, a: d.a, c: d.c, b: d.b, s: d.s, r: d.r, o: {}, flip: false };
 }
 
 /* ============================ الحالة ============================ */
@@ -796,14 +806,18 @@ async function boot() {
     S.data = await r.json();
   } catch (e) { S.data = { meta: { candidates: 0 }, sets: [] }; }
   S.saved = normalizeSaved(Store.get('ir.saved', null));
-  if (S.saved) { S.saved.o = S.saved.o || {}; S.saved.flip = !!S.saved.flip; S.saved.r = S.saved.r || []; }
-  S.view = S.saved ? 'remote' : 'search';
+  if (!S.saved) {
+    // مفيش حاجة محفوظة (تثبيت جديد أو تخزين اتمسح): نبدأ بكود شاشته على طول
+    S.saved = defaultSaved();
+    Store.set('ir.saved', S.saved);
+  }
+  S.view = 'remote';
   loadList('normal');
   const pos = Store.get('ir.searchPos', null);
   if (pos && pos.mode === 'normal' && pos.idx > 0 && pos.idx < S.list.length) S.idx = pos.idx;
 
   document.getElementById('gearBtn').onclick = () => {
-    S.view = S.view === 'settings' ? (S.saved ? 'remote' : 'search') : 'settings';
+    S.view = S.view === 'settings' ? 'remote' : 'settings';
     paint();
   };
   paint();
@@ -816,7 +830,7 @@ if (typeof window !== 'undefined') {
   // زر الرجوع في الأندرويد: يرجع من الإعدادات، ويوقف البحث التلقائي، وبعدها يقفل التطبيق
   window.__irBack = function () {
     if (S.view === 'assign') { S.view = 'settings'; S.assign = { step: 'list', key: null }; paint(); return true; }
-    if (S.view === 'settings') { S.view = S.saved ? 'remote' : 'search'; paint(); return true; }
+    if (S.view === 'settings') { S.view = 'remote'; paint(); return true; }
     if (S.view === 'search' && S.auto) { stopAuto(); paint(); return true; }
     return false;
   };
