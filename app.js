@@ -1,0 +1,593 @@
+'use strict';
+/* ريموت ATA — تطبيق ريموت بالأشعة تحت الحمرا لشاشات ATA وغيرها.
+   الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
+   الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
+
+const APP_VERSION = 1;
+const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
+const AUTO_MS = 2400;
+
+/* ============================ تخزين ============================ */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
+/* ============================ الإرسال ============================ */
+const IR = {
+  bridge: null,
+  init() {
+    this.bridge = (typeof window !== 'undefined' && window.AndroidIR) ? window.AndroidIR : null;
+  },
+  hasEmitter() {
+    if (!this.bridge) return false;
+    try { return !!JSON.parse(this.bridge.status()).has; } catch (e) { return false; }
+  },
+  status() {
+    if (!this.bridge) return { has: false, freqs: [], api: 0, app: 'browser' };
+    try { return JSON.parse(this.bridge.status()); } catch (e) { return { has: false, freqs: [], api: 0, app: 'unknown' }; }
+  },
+  send(pattern, freq) {
+    if (!this.bridge) return false;
+    try { return this.bridge.transmit(pattern.join(','), freq || 38000); } catch (e) { return false; }
+  },
+  buzz(ms) {
+    if (this.bridge) { try { this.bridge.vibrate(ms || 14); } catch (e) {} }
+    else if (navigator.vibrate) { try { navigator.vibrate(ms || 14); } catch (e) {} }
+  },
+};
+
+/* ====================== توليد نبضات NEC ======================
+   NEC: تردد ٣٨ كيلوهرتز. هيدر ٩٠٠٠/٤٥٠٠ ميكروثانية، البت ٥٦٠ + (٥٦٠ = صفر
+   أو ١٦٩٠ = واحد)، والبتات بتتبعت من الأقل للأهم (LSB) في كل بايت.
+   الفريم = عنوان + عنوان مقلوب + أمر + أمر مقلوب.
+   NEC الممتد (extended): ١٦ بت عنوان بدل ٨، والأمر زي ما هو. */
+function necPattern(a1, a2, cmd) {
+  const bytes = [a1 & 255, a2 & 255, cmd & 255, (~cmd) & 255];
+  const p = [9000, 4500];
+  for (let i = 0; i < 4; i++) {
+    const b = bytes[i];
+    for (let bit = 0; bit < 8; bit++) {
+      p.push(560);
+      p.push((b >> bit) & 1 ? 1690 : 560);
+    }
+  }
+  p.push(560);
+  p.push(40000);
+  return p;
+}
+
+function patternFor(proto, a1, a2, cmd) {
+  return { freq: 38000, pattern: necPattern(a1, a2, cmd) };
+}
+
+/* ============================ الحالة ============================ */
+const S = {
+  data: null,
+  view: 'search',
+  list: [],          // قائمة المرشحين الحالية
+  idx: 0,
+  auto: false,
+  timer: null,
+  sent: 0,
+  saved: null,
+  mode: 'normal',    // normal | extended
+};
+
+const PROTO_LABEL = { nec: 'NEC', necext: 'NEC ممتد' };
+
+function toast(msg, ms) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), ms || 2200);
+}
+
+function el(tag, cls, html) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (html != null) n.innerHTML = html;
+  return n;
+}
+
+function hex2(n) { return (n < 16 ? '0' : '') + n.toString(16).toUpperCase(); }
+
+/* ============================ القوائم ============================ */
+function normalList() {
+  return (S.data ? S.data.sets : []).map((s) => ({ ...s, kind: 'pub' }));
+}
+
+function extendedList() {
+  const used = new Set();
+  (S.data ? S.data.sets : []).forEach((s) => used.add(s.a[0] + ':' + s.c.power));
+  const powers = [0x12, 0x0a, 0x08, 0x01, 0x1c, 0x40];
+  const out = [];
+  for (let addr = 0; addr < 256; addr++) {
+    for (const pw of powers) {
+      if (used.has(addr + ':' + pw)) continue;
+      out.push({
+        id: 'ext-' + hex2(addr) + '-' + hex2(pw),
+        p: 'nec',
+        a: [addr, (~addr) & 255],
+        c: { power: pw },
+        b: [],
+        n: 0,
+        s: [],
+        kind: 'ext',
+      });
+    }
+  }
+  return out;
+}
+
+function loadList(mode) {
+  S.mode = mode;
+  S.list = mode === 'extended' ? extendedList() : normalList();
+  S.idx = 0;
+  S.sent = 0;
+}
+
+function current() { return S.list[S.idx] || null; }
+
+/* ============================ الإرسال الفعلي ============================ */
+function sendCandidate(c, cmdKey) {
+  if (!c) return false;
+  const cmd = c.c[cmdKey || 'power'];
+  if (cmd == null) return false;
+  const { freq, pattern } = patternFor(c.p, c.a[0], c.a[1], cmd);
+  const ok = IR.send(pattern, freq);
+  IR.buzz(12);
+  S.sent++;
+  return ok;
+}
+
+function stopAuto() {
+  S.auto = false;
+  clearTimeout(S.timer);
+  S.timer = null;
+}
+
+function startAuto() {
+  if (!S.auto) return;
+  const c = current();
+  if (!c) { stopAuto(); return; }
+  sendCandidate(c);
+  S.timer = setTimeout(() => {
+    if (!S.auto) return;
+    S.idx = Math.min(S.idx + 1, S.list.length - 1);
+    paintSearch();
+    startAuto();
+  }, AUTO_MS);
+}
+
+function nextCode() {
+  clearTimeout(S.timer);
+  S.timer = null;
+  if (S.idx < S.list.length - 1) S.idx++;
+  paintSearch();
+  if (S.auto) startAuto();
+}
+
+function prevCode() {
+  clearTimeout(S.timer);
+  S.timer = null;
+  if (S.idx > 0) S.idx--;
+  paintSearch();
+  if (S.auto) startAuto();
+}
+
+/* ============================ شاشة البحث ============================ */
+function paintSearch() {
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+  const c = current();
+
+  if (!c) {
+    const card = el('div', 'card');
+    card.appendChild(el('h2', null, 'خلصت كل الأكواد'));
+    card.appendChild(el('p', 'muted', 'جرّبنا كل الأكواد المنشورة ومفيش ولا واحد شغّل الشاشة. جرّب «المسح الشامل» أو ابدأ من الأول.'));
+    const b1 = el('button', 'btn primary', 'المسح الشامل (كل العناوين)');
+    b1.onclick = () => startSearch('extended');
+    const b2 = el('button', 'btn ghost', 'ابدأ من الأول');
+    b2.style.marginTop = '10px';
+    b2.onclick = () => startSearch('normal');
+    card.appendChild(b1); card.appendChild(b2);
+    app.appendChild(card);
+    paintGear();
+    return;
+  }
+
+  const wrap = el('div', 'card');
+  const top = el('div', 'search-top');
+  top.appendChild(el('span', 'search-count', 'كود <b>' + (S.idx + 1) + '</b> من ' + S.list.length));
+  top.appendChild(el('span', 'search-count', PROTO_LABEL[c.p] || c.p));
+  wrap.appendChild(top);
+
+  wrap.appendChild(el('div', 'search-code', hex2(c.a[0]) + ' ' + hex2(c.a[1]) + ' · ' + hex2(c.c.power)));
+  wrap.appendChild(el('div', 'search-brands', c.b && c.b.length ? 'زي ريموتات: ' + c.b.join('، ') : (c.kind === 'ext' ? 'مسح شامل' : '')));
+
+  const bar = el('div', 'bar');
+  const fill = el('i');
+  fill.style.width = Math.round(((S.idx + 1) / S.list.length) * 100) + '%';
+  bar.appendChild(fill);
+  wrap.appendChild(bar);
+
+  const test = el('button', 'test-btn', 'جرّب الباور<span class="sub">بيبعت إشارة تشغيل/إطفاء للشاشة</span>');
+  test.onclick = () => {
+    const ok = sendCandidate(c);
+    toast(ok ? 'اتبعتت الإشارة' : 'مفيش باعث أشعة متاح', 1400);
+  };
+  wrap.appendChild(test);
+
+  const good = el('button', 'btn good', 'الشاشة استجابت ✓');
+  good.onclick = () => confirmCode(c);
+  wrap.appendChild(good);
+
+  const row = el('div', 'row');
+  row.style.marginTop = '10px';
+  const prev = el('button', 'btn ghost sm', 'السابق');
+  prev.onclick = prevCode;
+  const next = el('button', 'btn ghost sm', 'كمّل ›');
+  next.onclick = nextCode;
+  row.appendChild(prev); row.appendChild(next);
+  wrap.appendChild(row);
+
+  const autoRow = el('div', 'auto-note');
+  const dot = el('span', 'dot' + (S.auto ? ' live' : ''));
+  autoRow.appendChild(dot);
+  autoRow.appendChild(el('span', null, S.auto ? 'بيجرّب لوحده كل ' + (AUTO_MS / 1000) + ' ثانية — راقب الشاشة' : 'الجرّب التلقائي واقف'));
+  const toggle = el('button', 'btn ghost sm', S.auto ? 'وقّف' : 'تلقائي');
+  toggle.style.marginInlineStart = 'auto';
+  toggle.style.width = 'auto';
+  toggle.style.padding = '8px 14px';
+  toggle.onclick = () => {
+    if (S.auto) { stopAuto(); paintSearch(); }
+    else { S.auto = true; paintSearch(); startAuto(); }
+  };
+  autoRow.appendChild(toggle);
+  wrap.appendChild(autoRow);
+
+  app.appendChild(wrap);
+
+  const tip = el('div', 'card');
+  tip.appendChild(el('p', 'muted small', 'لو الشاشة بقت تشتغل أو قفلت، دوس «الشاشة استجابت». ولو مش عارف، سيبه يكمّل لوحده.'));
+  app.appendChild(tip);
+
+  paintGear();
+}
+
+function startSearch(mode) {
+  loadList(mode || 'normal');
+  S.view = 'search';
+  S.auto = true;
+  LS.set('ir.searchPos', { mode: S.mode, idx: 0 });
+  paintSearch();
+  startAuto();
+}
+
+function confirmCode(c) {
+  stopAuto();
+  S.saved = { id: c.id, p: c.p, a: c.a, c: c.c, b: c.b || [], s: c.s || [], n: c.n || 0 };
+  LS.set('ir.saved', S.saved);
+  S.view = 'remote';
+  toast('اتحفظ الكود ✓ جرّب الأزرار', 2600);
+  paint();
+}
+
+/* ============================ شاشة الريموت ============================ */
+const LABELS = {
+  power: ['باور', 'تشغيل/إطفاء'], source: ['مصدر', 'الدخل'], mute: ['كتم', 'الصوت'],
+  vol_up: ['+', 'الصوت'], vol_dn: ['−', 'الصوت'], ch_up: ['▲', 'قناة'], ch_dn: ['▼', 'قناة'],
+  up: ['▲', ''], down: ['▼', ''], left: ['◀', ''], right: ['▶', ''], ok: ['أوكي', ''],
+  back: ['رجوع', ''], home: ['الرئيسية', ''], menu: ['قائمة', ''], exit: ['خروج', ''],
+  info: ['معلومات', ''], guide: ['الدليل', ''], last: ['السابق', 'قناة'], fav: ['مفضلة', ''],
+  play: ['تشغيل', 'إيقاف مؤقت'], aspect: ['مقاس', 'الصورة'], sleep: ['نوم', 'مؤقت'], text: ['تليتكست', ''],
+  red: ['أحمر', ''], green: ['أخضر', ''], yellow: ['أصفر', ''], blue: ['أزرق', ''],
+};
+
+function has(key) { return S.saved && S.saved.c && S.saved.c[key] != null; }
+
+function press(key) {
+  if (!has(key)) { toast('الزر ده مش في الكود', 1400); return; }
+  const cmd = S.saved.c[key];
+  const { freq, pattern } = patternFor(S.saved.p, S.saved.a[0], S.saved.a[1], cmd);
+  const ok = IR.send(pattern, freq);
+  IR.buzz(16);
+  if (!ok) toast('مفيش باعث أشعة — افتح التطبيق على الموبايل', 2000);
+}
+
+function rbtn(key, cls) {
+  if (!has(key)) return null;
+  const [label, sub] = LABELS[key] || [key, ''];
+  const b = el('button', 'r-btn ' + (cls || ''), label + (sub ? '<small>' + sub + '</small>' : ''));
+  b.onclick = () => press(key);
+  return b;
+}
+
+function pad() {
+  const p = el('div', 'pad');
+  const cells = [null, 'up', null, 'left', 'ok', 'right', null, 'down', null];
+  cells.forEach((k) => {
+    if (!k) { p.appendChild(el('div')); return; }
+    const b = rbtn(k, k === 'ok' ? 'ok' : '');
+    p.appendChild(b || el('div'));
+  });
+  return p;
+}
+
+function paintRemote() {
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+  if (!S.saved) {
+    const card = el('div', 'card');
+    card.appendChild(el('h2', null, 'لسه مفيش كود'));
+    card.appendChild(el('p', 'muted', 'ابدأ البحث عشان نلاقي الكود اللي شاشتك بتستجيب له.'));
+    const b = el('button', 'btn primary', 'ابدأ البحث');
+    b.onclick = () => startSearch('normal');
+    card.appendChild(b);
+    app.appendChild(card);
+    paintGear();
+    return;
+  }
+
+  const wrap = el('div', 'remote');
+
+  const power = rbtn('power', 'power full');
+  if (power) wrap.appendChild(power);
+
+  const topRow = ['source', 'mute', 'info'];
+  topRow.forEach((k) => { const b = rbtn(k); if (b) wrap.appendChild(b); });
+
+  wrap.appendChild(pad());
+
+  const rock = el('div', 'rockers');
+  const chCol = el('div', 'col');
+  chCol.appendChild(el('div', 'lbl', 'قناة'));
+  const chu = rbtn('ch_up'); const chd = rbtn('ch_dn');
+  if (chu) chCol.appendChild(chu);
+  if (chd) chCol.appendChild(chd);
+  const volCol = el('div', 'col');
+  volCol.appendChild(el('div', 'lbl', 'صوت'));
+  const vu = rbtn('vol_up'); const vd = rbtn('vol_dn');
+  if (vu) volCol.appendChild(vu);
+  if (vd) volCol.appendChild(vd);
+  rock.appendChild(chCol); rock.appendChild(volCol);
+  wrap.appendChild(rock);
+
+  const nums = ['num1', 'num2', 'num3', 'num4', 'num5', 'num6', 'num7', 'num8', 'num9'];
+  let anyNum = nums.some((k) => has(k));
+  if (anyNum) {
+    wrap.appendChild(el('div', 'group-title', 'أرقام القنوات'));
+    nums.forEach((k) => {
+      const b = has(k) ? (() => {
+        const n = el('button', 'r-btn num', k.replace('num', ''));
+        n.onclick = () => press(k);
+        return n;
+      })() : el('div');
+      wrap.appendChild(b);
+    });
+    const z = has('num0') ? (() => {
+      const n = el('button', 'r-btn num full', '0');
+      n.onclick = () => press('num0');
+      return n;
+    })() : null;
+    if (z) wrap.appendChild(z);
+  }
+
+  if (['red', 'green', 'yellow', 'blue'].some((k) => has(k))) {
+    const cols = el('div', 'colors');
+    ['red', 'green', 'yellow', 'blue'].forEach((k) => {
+      const b = rbtn(k, k);
+      if (b) { b.innerHTML = ''; cols.appendChild(b); }
+    });
+    wrap.appendChild(cols);
+  }
+
+  const extras = ['back', 'home', 'menu', 'exit', 'guide', 'last', 'fav', 'play', 'aspect', 'sleep', 'text'];
+  const have = extras.filter((k) => has(k));
+  if (have.length) {
+    wrap.appendChild(el('div', 'group-title', 'أزرار تانية'));
+    have.forEach((k) => { const b = rbtn(k); if (b) wrap.appendChild(b); });
+  }
+
+  app.appendChild(wrap);
+
+  const foot = el('div', 'card');
+  foot.style.marginTop = '12px';
+  foot.appendChild(el('p', 'muted small', 'الكود: ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + ' · ' + (PROTO_LABEL[S.saved.p] || S.saved.p)));
+  const ch = el('button', 'btn ghost sm', 'غيّر الكود / ابحث تاني');
+  ch.onclick = () => { S.view = 'settings'; paint(); };
+  foot.appendChild(ch);
+  app.appendChild(foot);
+
+  paintGear();
+}
+
+/* ============================ الإعدادات ============================ */
+function paintSettings() {
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+
+  const st = IR.status();
+
+  const card = el('div', 'card');
+  card.appendChild(el('h2', null, 'الكود الحالي'));
+  if (S.saved) {
+    const rows = [
+      ['النظام', PROTO_LABEL[S.saved.p] || S.saved.p],
+      ['العنوان', hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1])],
+      ['أمر الباور', hex2(S.saved.c.power)],
+      ['عدد الأزرار', String(Object.keys(S.saved.c).length)],
+    ];
+    rows.forEach(([k, v]) => {
+      const kv = el('div', 'kv');
+      kv.appendChild(el('b', null, k));
+      kv.appendChild(el('span', null, v));
+      card.appendChild(kv);
+    });
+    if (S.saved.b && S.saved.b.length) card.appendChild(el('p', 'muted small', 'بيشبه ريموتات: ' + S.saved.b.join('، ')));
+    if (S.saved.s && S.saved.s.length) {
+      card.appendChild(el('p', 'muted small', 'المصدر:'));
+      const ul = el('ul', 'srcs');
+      S.saved.s.forEach((s) => ul.appendChild(el('li', null, (s.s === 'flipper' ? 'Flipper-IRDB — ' : 'irdb — ') + s.b + ' — ' + s.f)));
+      card.appendChild(ul);
+    }
+    const t = el('button', 'btn primary sm', 'جرّب الباور');
+    t.style.marginTop = '10px';
+    t.onclick = () => { press('power'); };
+    card.appendChild(t);
+  } else {
+    card.appendChild(el('p', 'muted', 'مفيش كود محفوظ لسه.'));
+  }
+  app.appendChild(card);
+
+  const card2 = el('div', 'card');
+  card2.appendChild(el('h2', null, 'التليفون'));
+  const kv1 = el('div', 'kv');
+  kv1.appendChild(el('b', null, 'باعث الأشعة'));
+  kv1.appendChild(el('span', null, st.has ? 'موجود ✓' : (st.app === 'browser' ? 'جوه التطبيق بس' : 'غير موجود')));
+  card2.appendChild(kv1);
+  if (st.freqs && st.freqs.length) {
+    const kv2 = el('div', 'kv');
+    kv2.appendChild(el('b', null, 'الترددات'));
+    kv2.appendChild(el('span', null, st.freqs.join(' / ')));
+    card2.appendChild(kv2);
+  }
+  if (!st.has && st.app === 'browser') {
+    card2.appendChild(el('p', 'warn', 'انت فاتح النسخة اللي في المتصفح. الإرسال بالأشعة بيشتغل بس جوه تطبيق الأندرويد.'));
+  } else if (!st.has) {
+    card2.appendChild(el('p', 'warn', 'التطبيق مش لاقي باعث أشعة في الموبايل. Redmi Note 9 فيه باعث في الضهر فوق — لو مش لاقيه، قولي.'));
+  }
+  app.appendChild(card2);
+
+  const card3 = el('div', 'card');
+  card3.appendChild(el('h2', null, 'تغيير الكود'));
+  const b1 = el('button', 'btn ghost', 'ابحث من الأول');
+  b1.onclick = () => { S.view = 'search'; startSearch('normal'); };
+  card3.appendChild(b1);
+  const b2 = el('button', 'btn ghost', 'مسح شامل (٢٥٦ عنوان)');
+  b2.style.marginTop = '10px';
+  b2.onclick = () => { S.view = 'search'; startSearch('extended'); };
+  card3.appendChild(b2);
+  const b3 = el('button', 'btn danger', 'امسح الكود المحفوظ');
+  b3.style.marginTop = '10px';
+  b3.onclick = () => {
+    LS.del('ir.saved'); S.saved = null;
+    toast('اتمسح'); paint();
+  };
+  card3.appendChild(b3);
+  app.appendChild(card3);
+
+  const card4 = el('div', 'card');
+  card4.appendChild(el('h2', null, 'عن التطبيق'));
+  card4.appendChild(el('p', 'muted small', 'الأكواد كلها من قواعد بيانات منشورة: Flipper-IRDB (مجلد التلفزيونات) و irdb (ملفات NEC للتلفزيونات). ' + (S.data ? S.data.meta.candidates : '') + ' كود جاهز للتجربة، والمسح الشامل بيغطي كل عناوين NEC.'));
+  card4.appendChild(el('p', 'muted small', 'مفيش طريقة أتأكد بيها إن الكود بيشتغل غير تجربتك: مفيش عندي باعث أشعة ولا شاشة ATA. أول ما الشاشة تستجيب وتحفظ الكود، الأزرار كلها بتبقى شغالة.'));
+  const b4 = el('button', 'btn ghost sm', 'شوف لو فيه تحديث');
+  b4.onclick = async () => { LS.del('ir.versionCheck'); await checkAppVersion(true); toast('اتأكدنا', 1200); };
+  card4.appendChild(b4);
+  card4.appendChild(el('p', 'muted small', 'النسخة ' + APP_VERSION));
+  app.appendChild(card4);
+
+  paintGear();
+}
+
+/* ============================ عام ============================ */
+function paintGear() {
+  const g = document.getElementById('gearBtn');
+  if (g) g.classList.toggle('hidden', S.view === 'settings');
+  const chip = document.getElementById('codeChip');
+  if (chip) {
+    if (S.saved) { chip.textContent = hex2(S.saved.a[0]) + hex2(S.saved.a[1]); chip.classList.remove('hidden'); }
+    else chip.classList.add('hidden');
+  }
+}
+
+function paint() {
+  if (S.view === 'settings') paintSettings();
+  else if (S.view === 'remote') paintRemote();
+  else paintSearch();
+}
+
+/* ============================ تحديث النسخة ============================ */
+function showUpdateBanner(text, onClick, kind) {
+  let b = document.getElementById('updateBar');
+  if (!b) { b = document.createElement('div'); b.id = 'updateBar'; document.body.appendChild(b); }
+  b.className = 'update-bar' + (kind === 'sw' ? ' sw' : '');
+  b.innerHTML = '<span>' + text + '</span><button id="updGo">' + (kind === 'sw' ? 'إعادة تحميل' : 'تنزيل') + '</button><button id="updX" aria-label="إغلاق">✕</button>';
+  b.classList.add('show');
+  b.querySelector('#updGo').addEventListener('click', onClick);
+  b.querySelector('#updX').addEventListener('click', () => b.classList.remove('show'));
+}
+
+async function checkAppVersion(force) {
+  if (!navigator.onLine) return;
+  const last = LS.get('ir.versionCheck', 0);
+  if (!force && Date.now() - last < 6 * 60 * 60 * 1000) return;
+  LS.set('ir.versionCheck', Date.now());
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = await r.json();
+    if (v && Number(v.version) > APP_VERSION) {
+      showUpdateBanner('فيه نسخة جديدة من التطبيق', () => { window.location.href = v.apk || APK_URL; }, 'apk');
+    }
+  } catch (e) {}
+}
+
+function watchServiceWorker(reg) {
+  if (!reg) return;
+  const notify = (w) => {
+    if (!w || !navigator.serviceWorker.controller) return;
+    showUpdateBanner('فيه نسخة جديدة — إعادة تحميل', () => {
+      w.postMessage({ type: 'SKIP_WAITING' });
+      setTimeout(() => window.location.reload(), 300);
+    }, 'sw');
+  };
+  if (reg.waiting) notify(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    if (!w) return;
+    w.addEventListener('statechange', () => { if (w.state === 'installed') notify(w); });
+  });
+}
+
+/* ============================ البدء ============================ */
+async function boot() {
+  IR.init();
+  try {
+    const r = await fetch('data/codes.json', { cache: 'no-store' });
+    S.data = await r.json();
+  } catch (e) { S.data = { meta: { candidates: 0 }, sets: [] }; }
+  S.saved = LS.get('ir.saved', null);
+  S.view = S.saved ? 'remote' : 'search';
+  loadList('normal');
+  const pos = LS.get('ir.searchPos', null);
+  if (pos && pos.mode === 'normal' && pos.idx > 0 && pos.idx < S.list.length) S.idx = pos.idx;
+
+  document.getElementById('gearBtn').onclick = () => {
+    S.view = S.view === 'settings' ? (S.saved ? 'remote' : 'search') : 'settings';
+    paint();
+  };
+  paint();
+  checkAppVersion(false);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(watchServiceWorker).catch(() => {});
+}
+
+if (typeof window !== 'undefined') {
+  window.__ir = { S, necPattern, patternFor, normalList, extendedList, sendCandidate, startSearch };
+  // زر الرجوع في الأندرويد: يرجع من الإعدادات، ويوقف البحث التلقائي، وبعدها يقفل التطبيق
+  window.__irBack = function () {
+    if (S.view === 'settings') { S.view = S.saved ? 'remote' : 'search'; paint(); return true; }
+    if (S.view === 'search' && S.auto) { stopAuto(); paint(); return true; }
+    return false;
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { necPattern };
+}
