@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const AUTO_MS = 2400;
 
@@ -270,7 +270,7 @@ function startSearch(mode) {
 
 function confirmCode(c) {
   stopAuto();
-  S.saved = { id: c.id, p: c.p, a: c.a, c: c.c, b: c.b || [], s: c.s || [], n: c.n || 0 };
+  S.saved = { id: c.id, p: c.p, a: c.a, c: c.c, b: c.b || [], s: c.s || [], n: c.n || 0, r: c.r || [], o: {}, flip: false };
   LS.set('ir.saved', S.saved);
   S.view = 'remote';
   toast('اتحفظ الكود ✓ جرّب الأزرار', 2600);
@@ -288,11 +288,26 @@ const LABELS = {
   red: ['أحمر', ''], green: ['أخضر', ''], yellow: ['أصفر', ''], blue: ['أزرق', ''],
 };
 
-function has(key) { return S.saved && S.saved.c && S.saved.c[key] != null; }
+function has(key) {
+  if (!S.saved || !S.saved.c) return false;
+  if (S.saved.o && S.saved.o[key] != null) return true;
+  return S.saved.c[key] != null;
+}
+
+/* أمر الزر فعليًا: تعديل المستخدم أولًا، وبعده تبديل الأسهم لو مفعّل، وبعده خريطة الكود */
+function cmdFor(key) {
+  const o = S.saved.o || {};
+  let k = key;
+  if (S.saved.flip && (key === 'left' || key === 'right')) k = key === 'left' ? 'right' : 'left';
+  if (o[key] != null) return o[key];
+  if (o[k] != null) return o[k];
+  return S.saved.c[k];
+}
 
 function press(key) {
   if (!has(key)) { toast('الزر ده مش في الكود', 1400); return; }
-  const cmd = S.saved.c[key];
+  const cmd = cmdFor(key);
+  if (cmd == null) { toast('الزر ده مش متظبط', 1400); return; }
   const { freq, pattern } = patternFor(S.saved.p, S.saved.a[0], S.saved.a[1], cmd);
   const ok = IR.send(pattern, freq);
   IR.buzz(16);
@@ -406,6 +421,98 @@ function paintRemote() {
   paintGear();
 }
 
+
+/* ============================ ظبط الأزرار ============================ */
+const BUTTON_ORDER = [
+  ['power', 'باور'], ['vol_up', 'صوت +'], ['vol_dn', 'صوت −'], ['mute', 'كتم'],
+  ['ch_up', 'قناة +'], ['ch_dn', 'قناة −'], ['up', 'فوق'], ['down', 'تحت'],
+  ['left', 'شمال'], ['right', 'يمين'], ['ok', 'أوكي'], ['back', 'رجوع'],
+  ['home', 'الرئيسية'], ['menu', 'قائمة'], ['exit', 'خروج'], ['source', 'مصدر'],
+  ['info', 'معلومات'], ['guide', 'الدليل'], ['last', 'السابق'], ['fav', 'مفضلة'],
+  ['play', 'تشغيل'], ['aspect', 'مقاس'], ['sleep', 'نوم'], ['text', 'تليتكست'],
+  ['num0', '0'], ['num1', '1'], ['num2', '2'], ['num3', '3'], ['num4', '4'],
+  ['num5', '5'], ['num6', '6'], ['num7', '7'], ['num8', '8'], ['num9', '9'],
+  ['red', 'أحمر'], ['green', 'أخضر'], ['yellow', 'أصفر'], ['blue', 'أزرق'],
+];
+
+function paintAssign() {
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+  const A = S.assign || { step: 'list', key: null };
+
+  const back = el('button', 'btn ghost sm', '‹ رجوع للإعدادات');
+  back.style.marginBottom = '10px';
+  back.onclick = () => { S.view = 'settings'; S.assign = { step: 'list', key: null }; paint(); };
+  app.appendChild(back);
+
+  if (A.step === 'list') {
+    const card = el('div', 'card');
+    card.appendChild(el('h2', null, 'ظبط الأزرار'));
+    card.appendChild(el('p', 'muted small', 'لو أي زر بيعمل حاجة غلط على شاشتك، دوس عليه هنا واختار الأمر الصح من نفس الكود. التعديل بيتحفظ على الجهاز.'));
+    BUTTON_ORDER.forEach(([key, label]) => {
+      if (!has(key)) return;
+      const cur = cmdFor(key);
+      const b = el('button', 'btn ghost sm', label + ' — <span style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</span>' + ((S.saved.o && S.saved.o[key] != null) ? ' ✎' : ''));
+      b.style.marginTop = '8px';
+      b.style.justifyContent = 'space-between';
+      b.onclick = () => { S.assign = { step: 'pick', key }; paint(); };
+      card.appendChild(b);
+    });
+    app.appendChild(card);
+    paintGear();
+    return;
+  }
+
+  // خطوة اختيار الأمر
+  const key = A.key;
+  const label = (BUTTON_ORDER.find((k) => k[0] === key) || [key, key])[1];
+  const card = el('div', 'card');
+  card.appendChild(el('h2', null, 'زر «' + label + '»'));
+  card.appendChild(el('p', 'muted small', 'اختار الأمر اللي شاشتك بتستجيب ليه. اللي مكتوب جنبه بالأرقام هو الأمر في الكود ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + '.'));
+
+  const test = el('button', 'btn primary sm', 'جرّب الأمر الحالي');
+  test.style.marginBottom = '10px';
+  test.onclick = () => { press(key); };
+  card.appendChild(test);
+
+  const list = (S.saved.r && S.saved.r.length) ? S.saved.r : Object.keys(S.saved.c).map((k) => [k, S.saved.c[k]]);
+  const wrap = el('div');
+  wrap.style.maxHeight = '52vh';
+  wrap.style.overflowY = 'auto';
+  list.forEach(([name, cb]) => {
+    const isCur = cmdFor(key) === cb;
+    const b = el('button', 'btn ghost sm', '<span>' + String(name) + '</span><span style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cb) + (isCur ? ' ✓' : '') + '</span>');
+    b.style.marginTop = '6px';
+    b.style.justifyContent = 'space-between';
+    if (isCur) b.style.background = '#2f3d2f';
+    b.onclick = () => {
+      S.saved.o = S.saved.o || {};
+      S.saved.o[key] = cb;
+      LS.set('ir.saved', S.saved);
+      toast('اتظبط: ' + label + ' = ' + hex2(cb), 1600);
+      S.assign = { step: 'list', key: null };
+      paint();
+    };
+    wrap.appendChild(b);
+  });
+  card.appendChild(wrap);
+
+  if (S.saved.o && S.saved.o[key] != null) {
+    const reset = el('button', 'btn danger sm', 'رجّع الأمر الأصلي');
+    reset.style.marginTop = '10px';
+    reset.onclick = () => {
+      delete S.saved.o[key];
+      LS.set('ir.saved', S.saved);
+      toast('رجع للأصل', 1400);
+      S.assign = { step: 'list', key: null };
+      paint();
+    };
+    card.appendChild(reset);
+  }
+  app.appendChild(card);
+  paintGear();
+}
+
 /* ============================ الإعدادات ============================ */
 function paintSettings() {
   const app = document.getElementById('app');
@@ -463,6 +570,32 @@ function paintSettings() {
   }
   app.appendChild(card2);
 
+  const cardT = el('div', 'card');
+  cardT.appendChild(el('h2', null, 'ظبط الأزرار'));
+  if (S.saved) {
+    const flipRow = el('div', 'kv');
+    flipRow.appendChild(el('b', null, 'الأسهم معكوسة (يمين ↔ شمال)'));
+    const sw = el('button', 'btn ghost sm', S.saved.flip ? 'مفعّل' : 'مقفول');
+    sw.style.width = 'auto';
+    sw.style.padding = '7px 14px';
+    sw.onclick = () => {
+      S.saved.flip = !S.saved.flip;
+      LS.set('ir.saved', S.saved);
+      toast(S.saved.flip ? 'الأسهم اتعكست' : 'الأسهم زي الأصل', 1400);
+      paint();
+    };
+    flipRow.appendChild(sw);
+    cardT.appendChild(flipRow);
+    cardT.appendChild(el('p', 'muted small', 'لو دوسة يمين بتروح شمال (أو العكس)، فعّل ده.'));
+    const edit = el('button', 'btn ghost', 'عدّل أي زر على مزاج شاشتك');
+    edit.style.marginTop = '10px';
+    edit.onclick = () => { S.assign = { step: 'list', key: null }; S.view = 'assign'; paint(); };
+    cardT.appendChild(edit);
+  } else {
+    cardT.appendChild(el('p', 'muted', 'لازم تحفظ كود الأول.'));
+  }
+  app.appendChild(cardT);
+
   const card3 = el('div', 'card');
   card3.appendChild(el('h2', null, 'تغيير الكود'));
   const b1 = el('button', 'btn ghost', 'ابحث من الأول');
@@ -506,7 +639,8 @@ function paintGear() {
 }
 
 function paint() {
-  if (S.view === 'settings') paintSettings();
+  if (S.view === 'assign') paintAssign();
+  else if (S.view === 'settings') paintSettings();
   else if (S.view === 'remote') paintRemote();
   else paintSearch();
 }
@@ -562,6 +696,7 @@ async function boot() {
     S.data = await r.json();
   } catch (e) { S.data = { meta: { candidates: 0 }, sets: [] }; }
   S.saved = LS.get('ir.saved', null);
+  if (S.saved) { S.saved.o = S.saved.o || {}; S.saved.flip = !!S.saved.flip; S.saved.r = S.saved.r || []; }
   S.view = S.saved ? 'remote' : 'search';
   loadList('normal');
   const pos = LS.get('ir.searchPos', null);
@@ -577,9 +712,10 @@ async function boot() {
 }
 
 if (typeof window !== 'undefined') {
-  window.__ir = { S, necPattern, patternFor, normalList, extendedList, sendCandidate, startSearch };
+  window.__ir = { S, necPattern, patternFor, normalList, extendedList, sendCandidate, startSearch, paint, cmdFor };
   // زر الرجوع في الأندرويد: يرجع من الإعدادات، ويوقف البحث التلقائي، وبعدها يقفل التطبيق
   window.__irBack = function () {
+    if (S.view === 'assign') { S.view = 'settings'; S.assign = { step: 'list', key: null }; paint(); return true; }
     if (S.view === 'settings') { S.view = S.saved ? 'remote' : 'search'; paint(); return true; }
     if (S.view === 'search' && S.auto) { stopAuto(); paint(); return true; }
     return false;
