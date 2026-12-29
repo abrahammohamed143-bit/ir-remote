@@ -158,3 +158,21 @@ p{margin:0 0 10px}
 .rm-btn.c-red{background:#e5484d}.rm-btn.c-green{background:#37b24d}
 .rm-btn.c-yellow{background:#f5c518}.rm-btn.c-blue{background:#3b82f6}
 .rm-btn.c-red.off,.rm-btn.c-green.off,.rm-btn.c-yellow.off,.rm-btn.c-blue.off{opacity:.3}
+
+/* ---------- ظبط الأزرار: تجريب الأمر في نفس المكان ---------- */
+h3{font-size:.92rem;margin:14px 0 6px;color:#e9eef5}
+.btn.xs{width:auto;flex:0 0 auto;padding:8px 10px;font-size:.82rem;border-radius:10px}
+.cmd-row{
+  display:flex;align-items:center;gap:8px;margin-top:6px;padding:6px 8px;
+  border-radius:12px;background:#1e242e;direction:ltr;
+}
+.cmd-row.cur{background:#2f3d2f}
+.cmd-row.tried{box-shadow:inset 0 0 0 1px #f7b23b}
+.cmd-row .cmd-name{
+  flex:1 1 auto;min-width:0;direction:rtl;text-align:right;font-size:.9rem;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cmd-row .cmd-hex{
+  flex:0 0 auto;font-family:ui-monospace,monospace;font-size:.9rem;
+  color:var(--muted);direction:ltr;
+}

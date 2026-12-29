@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
@@ -394,9 +394,9 @@ const SLOTS = {
   num9:     { label: '9', src: { k: 'num9' } },
   dash:     { label: '- /--', src: null },
   num0:     { label: '0', src: { k: 'num0' } },
-  ret:      { label: '↩', src: { k: 'back' } },
+  ret:      { label: '↩', src: { raw: 'Exit' } },
   sleep:    { label: 'SLEEP', src: { raw: 'Sleep' } },
-  audio:    { label: 'AUDIO', src: null },
+  audio:    { label: 'AUDIO', src: { raw: 'Audio' } },
   fav:      { label: 'FAV', src: { raw: 'Fav' } },
   home:     { label: 'HOME', src: null },
   net:      { label: 'e', src: null },
@@ -408,7 +408,7 @@ const SLOTS = {
   left:     { label: '◀', src: { k: 'left' } },
   ok:       { label: 'OK', src: { k: 'ok' }, cls: 'ok' },
   right:    { label: '▶', src: { k: 'right' } },
-  menu:     { label: 'MENU', src: { k: 'menu' } },
+  menu:     { label: 'MENU', src: { raw: 'Back' } },
   down:     { label: '▼', src: { k: 'down' } },
   exit:     { label: 'EXIT', src: { k: 'exit' } },
   aspect:   { label: 'ASPECT', src: { raw: 'Aspect' } },
@@ -423,13 +423,13 @@ const SLOTS = {
   yellow:   { label: '', src: { k: 'yellow' }, cls: 'c-yellow' },
   blue:     { label: '', src: { k: 'blue' }, cls: 'c-blue' },
   text:     { label: 'TXT', src: { raw: 'Text' } },
-  mix:      { label: 'MIX', src: null },
+  mix:      { label: 'MIX', src: { raw: 'Mix' } },
   subpage:  { label: 'SUBPAGE', src: { raw: 'Sub.page' } },
   play:     { label: '⏯', src: { k: 'play' } },
-  ffwd:     { label: '▶▶', src: null },
-  reveal:   { label: 'REVEAL', src: null },
-  index:    { label: 'INDEX', src: null },
-  next:     { label: '▶▶|', src: null },
+  ffwd:     { label: '▶▶', src: { raw: 'Fast_fwd' } },
+  reveal:   { label: 'REVEAL', src: { raw: 'Reveal' } },
+  index:    { label: 'INDEX', src: { raw: 'Index' } },
+  next:     { label: '▶▶|', src: { raw: 'Next_track' } },
   size:     { label: 'SIZE', src: { raw: 'Size' } },
 };
 
@@ -464,6 +464,24 @@ function slotCmd(id) {
 
 function has(key) { return slotCmd(key) != null; }
 function cmdFor(key) { return slotCmd(key); }
+
+/* تبعت أمر واحد بالبايت على نفس الكود الحالي، من غير ما تغيّر أي إعداد. */
+function fireCmd(cb) {
+  if (cb == null) return false;
+  const { freq, pattern } = patternFor(S.saved.p, S.saved.a[0], S.saved.a[1], cb);
+  const ok = IR.send(pattern, freq);
+  IR.buzz(14);
+  return ok;
+}
+
+/* أوامر مرشحة لبعض الأزرار، الأقرب للزر في الريموت الأول. */
+const CANDIDATES = {
+  menu:   ['Back', 'Menu', 'Prog', 'List', 'Tv/r', 'Info', 'Hold', 'Epg', 'Hdmi', 'Mix'],
+  exit:   ['Exit', 'Back', 'Menu'],
+  ret:    ['Exit', 'Back', 'Menu'],
+  source: ['Input', 'Hdmi', 'Dtv', 'Tv/r'],
+  info:   ['Info', 'Epg', 'Index'],
+};
 
 function pressSlot(id) {
   const cmd = slotCmd(id);
@@ -568,16 +586,20 @@ function paintAssign() {
   back.onclick = () => { S.view = 'settings'; S.assign = { step: 'list', key: null }; paint(); };
   app.appendChild(back);
 
+  const labelOf = (k) => (BUTTON_ORDER.find((x) => x[0] === k) || [k, k])[1];
+
   if (A.step === 'list') {
     const card = el('div', 'card');
     card.appendChild(el('h2', null, 'ظبط الأزرار'));
-    card.appendChild(el('p', 'muted small', 'لو أي زر بيعمل حاجة غلط على شاشتك، دوس عليه هنا واختار الأمر الصح من نفس الكود. التعديل بيتحفظ على الجهاز.'));
-    BUTTON_ORDER.forEach(([key, label]) => {
-      if (!has(key)) return;
+    card.appendChild(el('p', 'muted small', 'دوس على أي زر عشان تختار الأمر اللي بيبعته. جوه شاشة الزر تقدر تجرّب أي أمر من أوامر الكود وتشوفه بيحصل على الشاشة قبل ما تثبّته. التعديل بيتحفظ على الجهاز.'));
+    SLOT_ORDER.forEach((key) => {
       const cur = cmdFor(key);
-      const b = el('button', 'btn ghost sm', label + ' — <span style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</span>' + ((S.saved.o && S.saved.o[key] != null) ? ' ✎' : ''));
+      const tag = cur == null ? 'مقفول' : '<span style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</span>';
+      const edited = (S.saved.o && S.saved.o[key] != null) ? ' ✎' : '';
+      const b = el('button', 'btn ghost sm', '<span>' + labelOf(key) + '</span><span>' + tag + edited + '</span>');
       b.style.marginTop = '8px';
       b.style.justifyContent = 'space-between';
+      if (cur == null) b.style.opacity = '.75';
       b.onclick = () => { S.assign = { step: 'pick', key }; paint(); };
       card.appendChild(b);
     });
@@ -586,38 +608,71 @@ function paintAssign() {
     return;
   }
 
-  // خطوة اختيار الأمر
+  /* ---------- خطوة اختيار الأمر: تجريب في نفس المكان ---------- */
   const key = A.key;
-  const label = (BUTTON_ORDER.find((k) => k[0] === key) || [key, key])[1];
+  const label = labelOf(key);
   const card = el('div', 'card');
   card.appendChild(el('h2', null, 'زر «' + label + '»'));
-  card.appendChild(el('p', 'muted small', 'اختار الأمر اللي شاشتك بتستجيب ليه. اللي مكتوب جنبه بالأرقام هو الأمر في الكود ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + '.'));
+  card.appendChild(el('p', 'muted small', 'دوس «جرّب» على أي أمر: الأمر بيتبعت للشاشة على طول وإنت واقف هنا، ومش بيتغيّر أي إعداد. اللي يشتغل على شاشتك دوس «استخدمه» عشان يتحفظ للزر ده. الكود: ' + hex2(S.saved.a[0]) + ' ' + hex2(S.saved.a[1]) + '.'));
 
-  const test = el('button', 'btn primary sm', 'جرّب الأمر الحالي');
-  test.style.marginBottom = '10px';
-  test.onclick = () => { press(key); };
-  card.appendChild(test);
+  const cur = cmdFor(key);
+  const curLine = el('div', 'muted small');
+  curLine.style.marginBottom = '8px';
+  curLine.innerHTML = 'الزر دلوقتي بيبعت: ' + (cur == null ? 'مفيش (مقفول)' : '<b style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</b>');
+  card.appendChild(curLine);
 
-  const list = (S.saved.r && S.saved.r.length) ? S.saved.r : Object.keys(S.saved.c).map((k) => [k, S.saved.c[k]]);
-  const wrap = el('div');
-  wrap.style.maxHeight = '52vh';
-  wrap.style.overflowY = 'auto';
-  list.forEach(([name, cb]) => {
-    const isCur = cmdFor(key) === cb;
-    const b = el('button', 'btn ghost sm', '<span>' + String(name) + '</span><span style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cb) + (isCur ? ' ✓' : '') + '</span>');
-    b.style.marginTop = '6px';
-    b.style.justifyContent = 'space-between';
-    if (isCur) b.style.background = '#2f3d2f';
-    b.onclick = () => {
+  const fireRow = (name, cb, note) => {
+    const isCur = cur === cb;
+    const row = el('div', 'cmd-row' + (isCur ? ' cur' : ''));
+    row.innerHTML = '<span class="cmd-name">' + String(name) + (note ? ' <small class="muted">' + note + '</small>' : '') + '</span>' +
+                    '<span class="cmd-hex">' + hex2(cb) + '</span>';
+    const t = el('button', 'btn ghost xs', 'جرّب');
+    t.onclick = (ev) => {
+      ev.stopPropagation();
+      const ok = fireCmd(cb);
+      row.classList.add('tried');
+      toast((ok ? 'اتبعت: ' : 'مفيش باعث أشعة — ') + name + ' = ' + hex2(cb), 1800);
+    };
+    const u = el('button', 'btn primary xs', isCur ? '✓' : 'استخدمه');
+    u.onclick = (ev) => {
+      ev.stopPropagation();
       S.saved.o = S.saved.o || {};
       S.saved.o[key] = cb;
       Store.set('ir.saved', S.saved);
-      toast('اتظبط: ' + label + ' = ' + hex2(cb), 1600);
+      toast('اتظبط: ' + label + ' = ' + name + ' (' + hex2(cb) + ')', 2000);
       S.assign = { step: 'list', key: null };
       paint();
     };
-    wrap.appendChild(b);
+    row.appendChild(t);
+    row.appendChild(u);
+    return row;
+  };
+
+  /* المرشحين الأول */
+  const cands = CANDIDATES[key] || [];
+  const candPairs = [];
+  cands.forEach((nm) => {
+    const cb = rawCmd(nm);
+    if (cb != null && !candPairs.some((p) => p[1] === cb)) candPairs.push([nm, cb]);
   });
+  if (candPairs.length) {
+    card.appendChild(el('h3', null, 'الأوامر المرشحة'));
+    if (key === 'menu') {
+      card.appendChild(el('p', 'muted small', 'المرشح الأول ' + hex2(candPairs[0][1]) + ' هو اللي في ملفات تانية بنفس الكود مسمّى Menu. لو مش فتح القايمة جرّب اللي بعده.'));
+    }
+    const cw = el('div');
+    candPairs.forEach(([nm, cb]) => cw.appendChild(fireRow(nm, cb, '')));
+    card.appendChild(cw);
+  }
+
+  /* كل أوامر الكود */
+  const all = (S.saved.r && S.saved.r.length) ? S.saved.r.slice() : Object.keys(S.saved.c).map((k) => [k, S.saved.c[k]]);
+  card.appendChild(el('h3', null, 'كل أوامر الكود (' + all.length + ')'));
+
+  const wrap = el('div');
+  wrap.style.maxHeight = '46vh';
+  wrap.style.overflowY = 'auto';
+  all.forEach(([name, cb]) => wrap.appendChild(fireRow(name, cb, '')));
   card.appendChild(wrap);
 
   if (S.saved.o && S.saved.o[key] != null) {

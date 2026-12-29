@@ -1,5 +1,5 @@
 /* ريموت ATA — كاش أوفلاين بسيط */
-const CACHE = 'ir-remote-v1';
+const CACHE = 'ir-remote-v7';
 const FILES = ['./', './index.html', './styles.css', './app.js', './data/codes.json', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
