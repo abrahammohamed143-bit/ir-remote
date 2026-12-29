@@ -3,7 +3,7 @@
    الأكواد كلها من قواعد بيانات منشورة (Flipper-IRDB و irdb) وبتتبعت من باعث
    الأشعة اللي في الموبايل عن طريق جسر جافا اسمه AndroidIR. */
 
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 const APK_URL = 'https://github.com/abrahammohamed143-bit/ir-remote/releases/latest/download/ir-remote.apk';
 const VERSION_URL = 'https://abrahammohamed143-bit.github.io/ir-remote/version.json';
 const AUTO_MS = 2400;
@@ -474,13 +474,29 @@ function fireCmd(cb) {
   return ok;
 }
 
-/* أوامر مرشحة لبعض الأزرار، الأقرب للزر في الريموت الأول. */
+/* أوامر مرشحة لبعض الأزرار، الأقرب للزر في الريموت الأول.
+   الكود ده (A0 5F) مفيهوش أسماء Home/Smart/Apps/Guide، فبنحط أقرب الأسماء
+   اللي ممكن تكون هي هي، وكل الأوامر الـ57 تحتيهم برضه. */
 const CANDIDATES = {
   menu:   ['Back', 'Menu', 'Prog', 'List', 'Tv/r', 'Info', 'Hold', 'Epg', 'Hdmi', 'Mix'],
   exit:   ['Exit', 'Back', 'Menu'],
   ret:    ['Exit', 'Back', 'Menu'],
-  source: ['Input', 'Hdmi', 'Dtv', 'Tv/r'],
+  source: ['Input', 'Hdmi', 'Dtv', 'Tv/r', 'Epg'],
   info:   ['Info', 'Epg', 'Index'],
+  /* HOME / الشاشة الذكية */
+  home:   ['List', 'Prog', 'Input', 'Hdmi', 'Dtv', 'Epg', 'Index', 'Fav', 'Hold', 'Menu', 'Back', 'Info'],
+  /* e / المتصفح */
+  net:    ['Prog', 'List', 'Epg', 'Index', 'Hold', 'Info', 'Mix', 'Sub'],
+  /* الماوس */
+  mouse:  ['Hold', 'Index', 'Mix', 'Size', 'Reveal', 'Sub'],
+  /* PRTSC */
+  prtsc:  ['Picture', 'Size', 'Aspect', 'Hold', 'Mix', 'Reveal'],
+  /* P.MODE (مود الصورة) */
+  pmode:  ['Picture', 'Aspect', 'Size', 'Mix', 'Sound', 'Hold'],
+  /* S.MODE (مود الصوت) */
+  smode:  ['Sound', 'Audio', 'Mix', 'Sub', 'Text', 'Hold'],
+  /* -/-- */
+  dash:   ['Sub.page', 'Sub', 'Index', 'Mix', 'Text', 'Hold'],
 };
 
 function pressSlot(id) {
@@ -618,7 +634,7 @@ function paintAssign() {
   const cur = cmdFor(key);
   const curLine = el('div', 'muted small');
   curLine.style.marginBottom = '8px';
-  curLine.innerHTML = 'الزر دلوقتي بيبعت: ' + (cur == null ? 'مفيش (مقفول)' : '<b style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</b>');
+  curLine.innerHTML = 'الزر دلوقتي بيبعت: ' + (cur == null ? 'مفيش (مقفول) — جرّب المرشحين تحت واختار اللي بيعمل اللي إنت عايزه' : '<b style="font-family:ui-monospace,monospace;direction:ltr">' + hex2(cur) + '</b>');
   card.appendChild(curLine);
 
   const fireRow = (name, cb, note) => {
